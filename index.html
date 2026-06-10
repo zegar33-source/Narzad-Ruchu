@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Narząd ruchu — symulator chodu</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=Spline+Sans+Mono:wght@400;500&display=swap');
+
+:root{
+  --bg:#0d1117;
+  --panel:#161b22;
+  --panel2:#1c232c;
+  --line:#2a323c;
+  --ink:#e6edf3;
+  --dim:#8b97a5;
+  --accent:#e8643c;
+  --accent2:#4fb286;
+  --warn:#d9a441;
+  --joint:#5aa9e6;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{
+  background:var(--bg);
+  color:var(--ink);
+  font-family:'Spline Sans Mono',monospace;
+  height:100vh;overflow:hidden;
+  display:grid;grid-template-columns:1fr 380px;
+}
+#scene{position:relative;background:
+  radial-gradient(circle at 50% 30%, #182230 0%, #0d1117 70%);}
+#canvas-wrap{position:absolute;inset:0}
+.title{
+  position:absolute;top:18px;left:22px;z-index:5;
+  font-family:'Fraunces',serif;font-weight:700;font-size:20px;
+  letter-spacing:-.3px;
+}
+.title small{display:block;font-family:'Spline Sans Mono';font-weight:400;
+  font-size:11px;color:var(--dim);letter-spacing:.5px;margin-top:2px}
+
+#hud{position:absolute;bottom:18px;left:22px;z-index:5;
+  font-size:11px;color:var(--dim);line-height:1.7}
+#hud b{color:var(--joint)}
+
+aside{
+  background:var(--panel);border-left:1px solid var(--line);
+  display:flex;flex-direction:column;overflow:hidden;
+}
+.tabs{display:flex;border-bottom:1px solid var(--line)}
+.tab{flex:1;padding:13px 8px;text-align:center;font-size:12px;
+  cursor:pointer;color:var(--dim);border-bottom:2px solid transparent;
+  transition:.15s;user-select:none}
+.tab.active{color:var(--ink);border-bottom-color:var(--accent)}
+.tab:hover{color:var(--ink)}
+
+.pane{flex:1;overflow-y:auto;padding:16px}
+.pane::-webkit-scrollbar{width:8px}
+.pane::-webkit-scrollbar-thumb{background:var(--line);border-radius:4px}
+
+h2{font-family:'Fraunces',serif;font-size:15px;font-weight:500;
+  margin-bottom:4px}
+.sub{font-size:11px;color:var(--dim);margin-bottom:14px;line-height:1.5}
+
+.lvl-switch{display:flex;gap:6px;margin-bottom:16px}
+.lvl{flex:1;padding:8px;font-size:11px;text-align:center;cursor:pointer;
+  background:var(--panel2);border:1px solid var(--line);border-radius:6px;
+  color:var(--dim);transition:.15s}
+.lvl.active{border-color:var(--accent2);color:var(--accent2);background:#16241e}
+
+.group{margin-bottom:18px}
+.group-h{font-size:10px;text-transform:uppercase;letter-spacing:1px;
+  color:var(--dim);margin-bottom:8px;display:flex;align-items:center;gap:8px}
+.group-h::after{content:"";flex:1;height:1px;background:var(--line)}
+
+.muscle{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:9px 11px;margin-bottom:6px;border-radius:7px;
+  background:var(--panel2);border:1px solid var(--line);
+  cursor:pointer;transition:.12s;font-size:12px;
+}
+.muscle:hover{border-color:var(--joint);transform:translateX(-2px)}
+.muscle.firing{border-color:var(--accent);background:#2a1810;
+  box-shadow:0 0 0 1px var(--accent)}
+.muscle .act{font-size:10px;color:var(--dim)}
+.muscle .joint-tag{font-size:9px;padding:2px 6px;border-radius:4px;
+  background:var(--line);color:var(--joint)}
+
+.controls{padding:14px 16px;border-top:1px solid var(--line);background:var(--panel)}
+.row{display:flex;gap:8px;margin-bottom:10px}
+button.act-btn{flex:1;padding:11px;border:none;border-radius:7px;
+  font-family:inherit;font-size:12px;font-weight:500;cursor:pointer;
+  background:var(--accent);color:#fff;transition:.15s}
+button.act-btn:hover{filter:brightness(1.12)}
+button.ghost{background:var(--panel2);color:var(--ink);border:1px solid var(--line)}
+button.ghost:hover{border-color:var(--joint)}
+
+/* exercise pane */
+.phase{padding:11px;margin-bottom:9px;border-radius:8px;
+  background:var(--panel2);border:1px solid var(--line)}
+.phase.current{border-color:var(--warn);background:#241f12}
+.phase.done{border-color:var(--accent2);background:#16241e;opacity:.75}
+.phase-t{font-size:12px;font-weight:500;margin-bottom:4px;
+  display:flex;justify-content:space-between}
+.phase-d{font-size:10px;color:var(--dim);line-height:1.5}
+.chk{font-size:13px}
+
+.seq{margin-top:12px;font-size:11px}
+.seq-item{padding:6px 9px;margin-bottom:4px;border-radius:5px;
+  background:var(--panel2);display:flex;gap:8px;align-items:center}
+.seq-item .n{color:var(--accent);font-weight:500}
+
+#feedback{padding:11px;border-radius:7px;font-size:11px;line-height:1.5;
+  margin-top:10px;display:none}
+#feedback.ok{display:block;background:#16241e;border:1px solid var(--accent2);color:var(--accent2)}
+#feedback.err{display:block;background:#2a1212;border:1px solid var(--accent);color:#ff9b7a}
+</style>
+</head>
+<body>
+<section id="scene">
+  <div class="title">Narząd ruchu<small>symulator chodu — kończyna dolna</small></div>
+  <div id="canvas-wrap"></div>
+  <div id="hud">
+    Przeciągnij — obrót kamery · scroll — zoom<br>
+    Niebieskie kule = <b>stawy</b> · kliknij mięsień by go aktywować
+  </div>
+</section>
+
+<aside>
+  <div class="tabs">
+    <div class="tab active" data-pane="muscles">Mięśnie</div>
+    <div class="tab" data-pane="exercise">Ćwiczenie</div>
+  </div>
+
+  <!-- MUSCLES PANE -->
+  <div class="pane" id="pane-muscles">
+    <h2>Aktywacja mięśni</h2>
+    <p class="sub">Kliknij mięsień, by wywołać jego skurcz i zobaczyć ruch w stawie. W trybie ćwiczenia kolejność klikania jest oceniana.</p>
+    <div class="lvl-switch">
+      <div class="lvl active" data-lvl="simple">Grupy mięśni</div>
+      <div class="lvl" data-lvl="detail">Pojedyncze mięśnie</div>
+    </div>
+    <div id="muscle-list"></div>
+  </div>
+
+  <!-- EXERCISE PANE -->
+  <div class="pane" id="pane-exercise" style="display:none">
+    <h2>Krok do przodu (prawa noga)</h2>
+    <p class="sub">Wykonaj fazy chodu w kolejności, aktywując właściwe mięśnie. Twoja sekwencja jest porównywana ze wzorcem.</p>
+    <div id="phase-list"></div>
+    <div class="seq">
+      <div class="group-h">Twoja sekwencja</div>
+      <div id="user-seq"></div>
+    </div>
+    <div id="feedback"></div>
+  </div>
+
+  <div class="controls">
+    <div class="row">
+      <button class="act-btn" id="btn-reset">Reset pozycji</button>
+    </div>
+    <div class="row" id="ex-controls" style="display:none">
+      <button class="ghost" id="btn-check">Sprawdź sekwencję</button>
+      <button class="ghost" id="btn-clear">Wyczyść</button>
+    </div>
+  </div>
+</aside>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+/* ============================================================
+   MODEL DANYCH
+   - stawy: punkty obrotu z zakresami
+   - mięśnie: akcja (zginacz/prostownik...) + staw + efekt kątowy
+   ============================================================ */
+
+// kąty docelowe stawów (stopnie). 0 = pozycja neutralna (stanie)
+const joints = {
+  hipR:   {angle:0, min:-30, max:120, axis:'x'}, // zgięcie(+)/wyprost(-) biodra prawego
+  kneeR:  {angle:0, min:0,   max:140, axis:'x'}, // zgięcie kolana prawego
+  ankleR: {angle:0, min:-30, max:30,  axis:'x'}, // zgięcie podeszwowe/grzbietowe
+  hipL:   {angle:0, min:-30, max:120, axis:'x'},
+  kneeL:  {angle:0, min:0,   max:140, axis:'x'},
+  ankleL: {angle:0, min:-30, max:30,  axis:'x'},
+};
+
+// efekt aktywacji: który staw i o ile zmienia (delta stopni)
+// poziom "simple" = grupy; "detail" = pojedyncze mięśnie mapowane do tej samej akcji
+const muscleData = {
+  simple: [
+    {group:'Biodro (prawe)', items:[
+      {id:'flex_hip', name:'Zginacze biodra', act:'zgięcie biodra', joint:'hipR', delta:+40},
+      {id:'ext_hip',  name:'Prostowniki biodra', act:'wyprost biodra', joint:'hipR', delta:-25},
+    ]},
+    {group:'Kolano (prawe)', items:[
+      {id:'flex_knee', name:'Zginacze kolana', act:'zgięcie kolana', joint:'kneeR', delta:+60},
+      {id:'ext_knee',  name:'Prostowniki kolana', act:'wyprost kolana', joint:'kneeR', delta:-60},
+    ]},
+    {group:'Staw skokowy (prawy)', items:[
+      {id:'dorsi', name:'Zginacze grzbietowe', act:'zgięcie grzbietowe', joint:'ankleR', delta:+20},
+      {id:'plantar', name:'Zginacze podeszwowe', act:'zgięcie podeszwowe', joint:'ankleR', delta:-20},
+    ]},
+  ],
+  detail: [
+    {group:'Biodro (prawe)', items:[
+      {id:'iliopsoas', name:'m. biodrowo-lędźwiowy', act:'zgięcie biodra', joint:'hipR', delta:+40},
+      {id:'rectus_f',  name:'m. prosty uda', act:'zgięcie biodra + wyprost kolana', joint:'hipR', delta:+25},
+      {id:'glut_max',  name:'m. pośladkowy wielki', act:'wyprost biodra', joint:'hipR', delta:-25},
+      {id:'biceps_f',  name:'m. dwugłowy uda', act:'wyprost biodra + zgięcie kolana', joint:'hipR', delta:-15},
+    ]},
+    {group:'Kolano (prawe)', items:[
+      {id:'quadriceps', name:'m. czworogłowy uda', act:'wyprost kolana', joint:'kneeR', delta:-60},
+      {id:'hamstrings', name:'grupa kulszowo-goleniowa', act:'zgięcie kolana', joint:'kneeR', delta:+60},
+    ]},
+    {group:'Staw skokowy (prawy)', items:[
+      {id:'tib_ant',  name:'m. piszczelowy przedni', act:'zgięcie grzbietowe', joint:'ankleR', delta:+20},
+      {id:'gastroc',  name:'m. brzuchaty łydki', act:'zgięcie podeszwowe', joint:'ankleR', delta:-20},
+    ]},
+  ],
+};
+
+// WZORZEC ćwiczenia "krok do przodu" — fazy chodu (prawa noga w fazie wykroku)
+const exercise = [
+  {id:'p1', title:'Faza wykroku — odbicie', desc:'Zginacze podeszwowe odpychają stopę, zginacze biodra inicjują ruch nogi do przodu.',
+   expect:['plantar','flex_hip']},
+  {id:'p2', title:'Faza przeniesienia', desc:'Zginacze biodra niosą udo, zginacze kolana skracają nogę by stopa nie zahaczała o podłoże.',
+   expect:['flex_hip','flex_knee']},
+  {id:'p3', title:'Faza kontaktu pięty', desc:'Prostowniki kolana wyprostowują nogę, zginacze grzbietowe unoszą przodostopie do lądowania na pięcie.',
+   expect:['ext_knee','dorsi']},
+];
+// mapowanie szczegółowych mięśni na akcję grupy (do oceny w trybie detail)
+const detailToGroup = {iliopsoas:'flex_hip',rectus_f:'flex_hip',glut_max:'ext_hip',biceps_f:'flex_knee',
+  quadriceps:'ext_knee',hamstrings:'flex_knee',tib_ant:'dorsi',gastroc:'plantar'};
+
+/* ============================================================
+   THREE.JS — scena, hierarchia segmentów nogi
+   ============================================================ */
+const wrap=document.getElementById('canvas-wrap');
+const scene=new THREE.Scene();
+const camera=new THREE.PerspectiveCamera(45,wrap.clientWidth/wrap.clientHeight,.1,100);
+camera.position.set(2.4,1.0,3.8);
+const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});
+renderer.setSize(wrap.clientWidth,wrap.clientHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+wrap.appendChild(renderer.domElement);
+
+scene.add(new THREE.AmbientLight(0xffffff,.55));
+const key=new THREE.DirectionalLight(0xffffff,.9);key.position.set(3,6,4);scene.add(key);
+const rim=new THREE.DirectionalLight(0x5aa9e6,.5);rim.position.set(-3,2,-3);scene.add(rim);
+
+// podłoga
+const floor=new THREE.Mesh(new THREE.CircleGeometry(3,48),
+  new THREE.MeshStandardMaterial({color:0x141b24,roughness:1}));
+floor.rotation.x=-Math.PI/2;floor.position.y=-2.05;scene.add(floor);
+const grid=new THREE.GridHelper(6,18,0x2a323c,0x1c232c);grid.position.y=-2.04;scene.add(grid);
+
+const matBone=new THREE.MeshStandardMaterial({color:0xcdd6e0,roughness:.5,metalness:.1});
+const matJoint=new THREE.MeshStandardMaterial({color:0x5aa9e6,roughness:.3,emissive:0x12344f});
+
+function segment(len,r=0.13){
+  const g=new THREE.Group();
+  const m=new THREE.Mesh(new THREE.CylinderGeometry(r,r*0.8,len,16),matBone);
+  m.position.y=-len/2; g.add(m);
+  return g;
+}
+function jointBall(r=0.16){
+  return new THREE.Mesh(new THREE.SphereGeometry(r,20,20),matJoint.clone());
+}
+
+// miednica
+const root=new THREE.Group();scene.add(root);
+const pelvis=new THREE.Mesh(new THREE.BoxGeometry(0.9,0.35,0.45),matBone);
+pelvis.position.y=0; root.add(pelvis);
+
+// budowa jednej nogi: hip -> thigh -> knee -> shank -> ankle -> foot
+function buildLeg(side){ // side: +1 prawa(-x widza), -1 lewa
+  const x=0.32*side;
+  const hip=new THREE.Group(); hip.position.set(x,-0.15,0); root.add(hip);
+  const hipB=jointBall(); hip.add(hipB);
+  const thigh=segment(0.95); hip.add(thigh);
+
+  const knee=new THREE.Group(); knee.position.y=-0.95; thigh.add(knee);
+  const kneeB=jointBall(0.13); knee.add(kneeB);
+  const shank=segment(0.9,0.1); knee.add(shank);
+
+  const ankle=new THREE.Group(); ankle.position.y=-0.9; shank.add(ankle);
+  const ankleB=jointBall(0.11); ankle.add(ankleB);
+  const foot=new THREE.Mesh(new THREE.BoxGeometry(0.22,0.1,0.45),matBone);
+  foot.position.set(0,-0.05,0.12); ankle.add(foot);
+
+  return {hip,knee,ankle,balls:{hip:hipB,knee:kneeB,ankle:ankleB}};
+}
+const legR=buildLeg(1), legL=buildLeg(-1);
+root.position.y=0.5;
+
+// mapowanie joint-id -> grupa three
+const jointGroups={hipR:legR.hip,kneeR:legR.knee,ankleR:legR.ankle,
+  hipL:legL.hip,kneeL:legL.knee,ankleL:legL.ankle};
+
+function applyJoints(){
+  for(const k in joints){
+    const rad=THREE.MathUtils.degToRad(joints[k].angle);
+    jointGroups[k].rotation.x=rad;
+  }
+}
+applyJoints();
+
+/* orbit kamery (lekki własny, bez OrbitControls) */
+let drag=false,px=0,py=0,theta=0.5,phi=1.2,radius=4.6;
+renderer.domElement.addEventListener('mousedown',e=>{drag=true;px=e.clientX;py=e.clientY});
+addEventListener('mouseup',()=>drag=false);
+addEventListener('mousemove',e=>{if(!drag)return;
+  theta-=(e.clientX-px)*0.008; phi-=(e.clientY-py)*0.008;
+  phi=Math.max(0.3,Math.min(2.6,phi)); px=e.clientX;py=e.clientY;});
+renderer.domElement.addEventListener('wheel',e=>{e.preventDefault();
+  radius=Math.max(2.8,Math.min(8,radius+e.deltaY*0.003));},{passive:false});
+function camUpdate(){
+  camera.position.x=radius*Math.sin(phi)*Math.sin(theta);
+  camera.position.y=radius*Math.cos(phi);
+  camera.position.z=radius*Math.sin(phi)*Math.cos(theta);
+  camera.lookAt(0,-0.3,0);
+}
+
+/* animacja interpolacji kątów */
+const target={}; for(const k in joints)target[k]=0;
+function animate(){
+  requestAnimationFrame(animate);
+  for(const k in joints){
+    joints[k].angle+=(target[k]-joints[k].angle)*0.15;
+  }
+  applyJoints(); camUpdate();
+  renderer.render(scene,camera);
+}
+animate();
+addEventListener('resize',()=>{
+  camera.aspect=wrap.clientWidth/wrap.clientHeight;camera.updateProjectionMatrix();
+  renderer.setSize(wrap.clientWidth,wrap.clientHeight);
+});
+
+/* ============================================================
+   UI
+   ============================================================ */
+let level='simple', mode='free', userSeq=[], curPhase=0;
+
+function fireMuscle(m){
+  // efekt na staw (kumulacja w granicach zakresu)
+  const j=joints[m.joint];
+  target[m.joint]=Math.max(j.min,Math.min(j.max,(target[m.joint]||0)+m.delta));
+  // wizualne mignięcie
+  const el=document.querySelector(`[data-mid="${m.id}"]`);
+  if(el){el.classList.add('firing');setTimeout(()=>el.classList.remove('firing'),450);}
+  // podświetl staw
+  const ball=jointGroups[m.joint].children.find(c=>c.geometry&&c.geometry.type==='SphereGeometry');
+  if(ball){ball.material.emissive.setHex(0xe8643c);
+    setTimeout(()=>ball.material.emissive.setHex(0x12344f),450);}
+  if(mode==='exercise'){
+    userSeq.push(m.id); renderUserSeq();
+  }
+}
+
+function renderMuscles(){
+  const list=document.getElementById('muscle-list');list.innerHTML='';
+  muscleData[level].forEach(g=>{
+    const gh=document.createElement('div');gh.className='group';
+    gh.innerHTML=`<div class="group-h">${g.group}</div>`;
+    g.items.forEach(m=>{
+      const d=document.createElement('div');d.className='muscle';d.dataset.mid=m.id;
+      d.innerHTML=`<div><div>${m.name}</div><div class="act">${m.act}</div></div>
+        <div class="joint-tag">${m.joint.replace(/[RL]$/,'')}</div>`;
+      d.onclick=()=>fireMuscle(m);
+      gh.appendChild(d);
+    });
+    list.appendChild(gh);
+  });
+}
+renderMuscles();
+
+function renderPhases(){
+  const pl=document.getElementById('phase-list');pl.innerHTML='';
+  exercise.forEach((p,i)=>{
+    const d=document.createElement('div');
+    d.className='phase'+(i<curPhase?' done':i===curPhase?' current':'');
+    d.innerHTML=`<div class="phase-t">${i+1}. ${p.title}
+      <span class="chk">${i<curPhase?'✓':''}</span></div>
+      <div class="phase-d">${p.desc}</div>`;
+    pl.appendChild(d);
+  });
+}
+function renderUserSeq(){
+  const u=document.getElementById('user-seq');u.innerHTML='';
+  if(!userSeq.length){u.innerHTML='<div style="font-size:10px;color:var(--dim)">— pusto —</div>';return;}
+  userSeq.forEach((id,i)=>{
+    const m=findMuscle(id);
+    const d=document.createElement('div');d.className='seq-item';
+    d.innerHTML=`<span class="n">${i+1}</span> ${m?m.name:id}`;
+    u.appendChild(d);
+  });
+}
+function findMuscle(id){
+  for(const g of muscleData[level])for(const m of g.items)if(m.id===id)return m;
+  for(const g of muscleData.simple)for(const m of g.items)if(m.id===id)return m;
+  for(const g of muscleData.detail)for(const m of g.items)if(m.id===id)return m;
+  return null;
+}
+
+function checkSequence(){
+  // normalizuj szczegółowe -> grupowe
+  const norm=userSeq.map(id=>detailToGroup[id]||id);
+  const expected=exercise.flatMap(p=>p.expect);
+  const fb=document.getElementById('feedback');
+  // sprawdź czy wszystkie oczekiwane akcje wystąpiły we właściwej kolejności faz
+  let ok=true,detail='';
+  let idx=0;
+  for(const p of exercise){
+    const slice=norm.slice(idx,idx+p.expect.length);
+    const matched=p.expect.every(e=>slice.includes(e));
+    if(!matched){ok=false;detail+=`Faza „${p.title}": brakuje właściwych mięśni. `;break;}
+    idx+=p.expect.length;
+  }
+  if(ok&&norm.length>=expected.length){
+    fb.className='ok';fb.innerHTML='✓ Poprawnie! Sekwencja faz chodu odtworzona prawidłowo. Krok do przodu wykonany.';
+    curPhase=exercise.length;renderPhases();
+  }else{
+    fb.className='err';fb.innerHTML='✗ '+(detail||'Sekwencja niekompletna. Wykonaj wszystkie fazy w kolejności.');
+  }
+}
+
+/* taby */
+document.querySelectorAll('.tab').forEach(t=>{
+  t.onclick=()=>{
+    document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));
+    t.classList.add('active');
+    const p=t.dataset.pane;
+    document.getElementById('pane-muscles').style.display=p==='muscles'?'block':'none';
+    document.getElementById('pane-exercise').style.display=p==='exercise'?'block':'none';
+    document.getElementById('ex-controls').style.display=p==='exercise'?'flex':'none';
+    mode=p==='exercise'?'exercise':'free';
+    if(p==='exercise'){renderPhases();renderUserSeq();}
+  };
+});
+/* poziom */
+document.querySelectorAll('.lvl').forEach(l=>{
+  l.onclick=()=>{
+    document.querySelectorAll('.lvl').forEach(x=>x.classList.remove('active'));
+    l.classList.add('active');level=l.dataset.lvl;renderMuscles();
+  };
+});
+/* przyciski */
+document.getElementById('btn-reset').onclick=()=>{
+  for(const k in joints)target[k]=0;
+};
+document.getElementById('btn-clear').onclick=()=>{
+  userSeq=[];curPhase=0;document.getElementById('feedback').className='';
+  document.getElementById('feedback').innerHTML='';
+  for(const k in joints)target[k]=0;renderPhases();renderUserSeq();
+};
+document.getElementById('btn-check').onclick=checkSequence;
+</script>
+</body>
+</html>
