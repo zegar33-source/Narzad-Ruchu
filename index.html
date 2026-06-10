@@ -152,6 +152,12 @@ button.ghost:hover{border-color:var(--joint)}
       <div id="user-seq"></div>
     </div>
     <div id="feedback"></div>
+    <div class="lvl-switch" style="margin-top:18px">
+      <div class="lvl active" data-exlvl="simple">Grupy mięśni</div>
+      <div class="lvl" data-exlvl="detail">Pojedyncze mięśnie</div>
+    </div>
+    <div class="group-h">Kliknij mięsień, by wykonać fazę</div>
+    <div id="ex-muscle-list"></div>
   </div>
 
   <div class="controls">
@@ -339,27 +345,29 @@ addEventListener('resize',()=>{
 /* ============================================================
    UI
    ============================================================ */
-let level='simple', mode='free', userSeq=[], curPhase=0;
+let level='simple', exLevel='simple', mode='free', userSeq=[], curPhase=0;
 
 function fireMuscle(m){
   // efekt na staw (kumulacja w granicach zakresu)
   const j=joints[m.joint];
   target[m.joint]=Math.max(j.min,Math.min(j.max,(target[m.joint]||0)+m.delta));
-  // wizualne mignięcie
-  const el=document.querySelector(`[data-mid="${m.id}"]`);
-  if(el){el.classList.add('firing');setTimeout(()=>el.classList.remove('firing'),450);}
+  // wizualne mignięcie wszystkich kafelków tego mięśnia (w obu panelach)
+  document.querySelectorAll(`[data-mid="${m.id}"]`).forEach(el=>{
+    el.classList.add('firing');setTimeout(()=>el.classList.remove('firing'),450);
+  });
   // podświetl staw
   const ball=jointGroups[m.joint].children.find(c=>c.geometry&&c.geometry.type==='SphereGeometry');
   if(ball){ball.material.emissive.setHex(0xe8643c);
     setTimeout(()=>ball.material.emissive.setHex(0x12344f),450);}
   if(mode==='exercise'){
-    userSeq.push(m.id); renderUserSeq();
+    userSeq.push(m.id); renderUserSeq(); advancePhase();
   }
 }
 
-function renderMuscles(){
-  const list=document.getElementById('muscle-list');list.innerHTML='';
-  muscleData[level].forEach(g=>{
+// renderuje listę mięśni do wskazanego kontenera, dla wskazanego poziomu
+function renderMuscleList(containerId, lvl){
+  const list=document.getElementById(containerId);if(!list)return;list.innerHTML='';
+  muscleData[lvl].forEach(g=>{
     const gh=document.createElement('div');gh.className='group';
     gh.innerHTML=`<div class="group-h">${g.group}</div>`;
     g.items.forEach(m=>{
@@ -372,6 +380,8 @@ function renderMuscles(){
     list.appendChild(gh);
   });
 }
+function renderMuscles(){ renderMuscleList('muscle-list', level); }
+function renderExMuscles(){ renderMuscleList('ex-muscle-list', exLevel); }
 renderMuscles();
 
 function renderPhases(){
@@ -424,6 +434,25 @@ function checkSequence(){
   }
 }
 
+// postęp faz w czasie rzeczywistym — sprawdza czy bieżąca faza jest spełniona
+function advancePhase(){
+  if(curPhase>=exercise.length)return;
+  const norm=userSeq.map(id=>detailToGroup[id]||id);
+  // ile akcji "skonsumowały" już ukończone fazy
+  let consumed=0;
+  for(let i=0;i<curPhase;i++)consumed+=exercise[i].expect.length;
+  const p=exercise[curPhase];
+  const slice=norm.slice(consumed);
+  if(p.expect.every(e=>slice.includes(e))){
+    curPhase++; renderPhases();
+    if(curPhase>=exercise.length){
+      const fb=document.getElementById('feedback');
+      fb.className='ok';
+      fb.innerHTML='✓ Wszystkie fazy wykonane! Krok do przodu odtworzony prawidłowo.';
+    }
+  }
+}
+
 /* taby */
 document.querySelectorAll('.tab').forEach(t=>{
   t.onclick=()=>{
@@ -434,14 +463,21 @@ document.querySelectorAll('.tab').forEach(t=>{
     document.getElementById('pane-exercise').style.display=p==='exercise'?'block':'none';
     document.getElementById('ex-controls').style.display=p==='exercise'?'flex':'none';
     mode=p==='exercise'?'exercise':'free';
-    if(p==='exercise'){renderPhases();renderUserSeq();}
+    if(p==='exercise'){renderPhases();renderUserSeq();renderExMuscles();}
   };
 });
-/* poziom */
-document.querySelectorAll('.lvl').forEach(l=>{
+/* poziom — zakładka mięśni */
+document.querySelectorAll('.lvl[data-lvl]').forEach(l=>{
   l.onclick=()=>{
-    document.querySelectorAll('.lvl').forEach(x=>x.classList.remove('active'));
+    document.querySelectorAll('.lvl[data-lvl]').forEach(x=>x.classList.remove('active'));
     l.classList.add('active');level=l.dataset.lvl;renderMuscles();
+  };
+});
+/* poziom — zakładka ćwiczenia */
+document.querySelectorAll('.lvl[data-exlvl]').forEach(l=>{
+  l.onclick=()=>{
+    document.querySelectorAll('.lvl[data-exlvl]').forEach(x=>x.classList.remove('active'));
+    l.classList.add('active');exLevel=l.dataset.exlvl;renderExMuscles();
   };
 });
 /* przyciski */
@@ -451,7 +487,7 @@ document.getElementById('btn-reset').onclick=()=>{
 document.getElementById('btn-clear').onclick=()=>{
   userSeq=[];curPhase=0;document.getElementById('feedback').className='';
   document.getElementById('feedback').innerHTML='';
-  for(const k in joints)target[k]=0;renderPhases();renderUserSeq();
+  for(const k in joints)target[k]=0;renderPhases();renderUserSeq();renderExMuscles();
 };
 document.getElementById('btn-check').onclick=checkSequence;
 </script>
